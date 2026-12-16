@@ -6,8 +6,19 @@ var _load := 0.0
 
 func _ready() -> void:
 	for n in ["engine_low", "engine_high", "gravel", "wind"]:
-		var s := AudioStreamWAV.new(); s.format = AudioStreamWAV.FORMAT_16_BITS; s.mix_rate = 22050; s.data = FileAccess.get_file_as_bytes("res://assets/audio/%s.pcm" % n); s.loop_mode = AudioStreamWAV.LOOP_FORWARD; s.loop_end = s.data.size() / 2
-		var a := AudioStreamPlayer.new(); a.stream = s; a.volume_db = -60; add_child(a); a.play(); p[n] = a
+		var a := AudioStreamPlayer.new(); a.stream = loop(n); a.volume_db = -60; add_child(a); a.play(); p[n] = a
+
+static var _loops := {}
+static func loop(n: String) -> AudioStreamWAV:
+	if not _loops.has(n): var s := AudioStreamWAV.new(); s.format = AudioStreamWAV.FORMAT_16_BITS; s.mix_rate = 22050; s.data = FileAccess.get_file_as_bytes("res://assets/audio/%s.pcm" % n); s.loop_mode = AudioStreamWAV.LOOP_FORWARD; s.loop_end = s.data.size() / 2; _loops[n] = s
+	return _loops[n]
+
+func beep(f: float, long: float) -> void:                  # the start signal
+	var sr := 22050; var d := PackedByteArray(); var m := int(sr * (long + 0.08)); d.resize(m * 2)
+	for i in m: var t := float(i) / sr; d.encode_s16(i * 2, int(0.20 * (sin(TAU * f * t) + 0.25 * sin(TAU * f * 2.0 * t)) * minf(1.0, t * 200.0) * clampf((long + 0.08 - t) / 0.08, 0.0, 1.0) * 25000))
+	_once(d, sr)
+
+func _once(d: PackedByteArray, sr: int) -> void: var s := AudioStreamWAV.new(); s.format = AudioStreamWAV.FORMAT_16_BITS; s.mix_rate = sr; s.data = d; var a := AudioStreamPlayer.new(); a.stream = s; add_child(a); a.play(); a.finished.connect(a.queue_free)
 
 func chime() -> void:                                      # three soft bell notes for a discovery
 	var sr := 22050; var d := PackedByteArray(); d.resize(sr * 2 * 2)
@@ -17,7 +28,7 @@ func chime() -> void:                                      # three soft bell not
 			var u := t - k * 0.16
 			if u > 0.0: var f: float = [523.25, 659.26, 987.77][k]; v += exp(-u * 3.2) * (sin(TAU * f * u) + 0.35 * exp(-u * 5.0) * sin(TAU * f * 2.76 * u)) * minf(1.0, u * 300.0)
 		d.encode_s16(i * 2, int(clampf(v * 0.16, -1, 1) * 32000))
-	var s := AudioStreamWAV.new(); s.format = AudioStreamWAV.FORMAT_16_BITS; s.mix_rate = sr; s.data = d; var a := AudioStreamPlayer.new(); a.stream = s; add_child(a); a.play(); a.finished.connect(a.queue_free)
+	_once(d, sr)
 
 func _process(dt: float) -> void:
 	if car == null: return

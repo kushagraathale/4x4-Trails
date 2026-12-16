@@ -8,6 +8,7 @@ var save_path := "user://progress.json"
 var world: World
 var car: Jimny
 var saving := true
+var quiet := false                                       # during a race: the map still fills in, but places wait
 var places: Array[Dictionary] = [
 	{"name": "Cairn Top", "kind": "cairn", "x": 365.0, "z": -431.0, "view": true, "note": "The highest ground you can drive to."},
 	{"name": "Raven Crag", "kind": "bench", "x": -249.0, "z": -431.0, "view": true, "note": "A seat at the edge, facing the valley."},
@@ -70,7 +71,7 @@ func _physics_process(dt: float) -> void:
 	_t -= dt; _save_t += dt
 	if _t > 0.0: return
 	_t = 0.2; var p := car.global_position; var d := p.distance_to(_last); driven += d if d < 15.0 else 0.0; _last = p; _reveal(p, 75.0)
-	for q in places:
+	for q in places if not quiet else ([] as Array[Dictionary]):
 		var e := Vector2(q.x - p.x, q.z - p.z).length()
 		if not q.hint and e < 150.0: q.hint = true
 		if not q.done and e < REACH:

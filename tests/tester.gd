@@ -30,6 +30,11 @@ func _ready() -> void:
 	elif mode == "looks": _looks()
 	elif mode == "hide": _hide()
 	elif mode == "gltune": _gltune()
+	elif mode == "laps": _laps()
+	elif mode == "race": _race()
+	elif mode == "rfps": _rfps()
+	elif mode == "rkeys": _rkeys()
+	elif mode == "rlooks": _rlooks()
 
 func _shot(n: String) -> void:
 	for i in 12: await get_tree().process_frame
@@ -271,3 +276,78 @@ func _gltune() -> void:                                                # find br
 			_place(views[vi][0]); for i in 120: await get_tree().physics_frame
 			var x: Transform3D = car.global_transform; main.cam.look_at_from_position(x * views[vi][1], x * Vector3(0, .9, 0)); world.follow(main.cam.global_position, x.origin, 1.0, true); await _shot("best%d" % vi)
 	get_tree().quit()
+
+
+func _auto(pace: float) -> void: var r: Race = main.race; r.you.driver.pace = pace; car.ai = true; r.you.driver.active = true      # let a Driver play as you
+
+func _laps() -> void:                                                  # time trials driven at several paces: laps <pace,pace,...>
+	var r: Race = main.race; r.saving = false
+	for f in args[2].split(","):
+		r.start(false); _auto(float(f)); var tilt := 0.0; var away := 0.0; var air := 0; var top := 0.0; var t0 := r.you.driver.resets
+		while r.state != Race.DONE and r.clock < 400.0:
+			await get_tree().physics_frame; tilt = maxf(tilt, rad_to_deg(car.global_transform.basis.y.angle_to(Vector3.UP))); away = maxf(away, absf(r.you.side)); top = maxf(top, car.speed); air += int(car.wheels.all(func(w: Jimny.Wheel) -> bool: return not w.grounded))
+		print("LAPS pace %s: %s  top %.0f km/h, furthest from the middle %.1f m, most lean %.0f deg, in the air %.1f s, resets %d, medal %s" % [f, Race.text(r.you.time), top * 3.6, away, tilt, air / 120.0, r.you.driver.resets - t0, r.medal(r.you.time)])
+	r.leave(); get_tree().quit()
+
+func _race() -> void:                                                  # full races with a Driver as you: race <pace,pace,...>
+	var r: Race = main.race; r.saving = false
+	for f in args[2].split(","):
+		r.start(true); _auto(float(f)); var passes := 0; var last_place := 4; var hits := 0; var touching := false; var next := 0.0; var spread := ""; var marks := r.racers.map(func(x: Race.Racer) -> int: return x.driver.resets)
+		while r.racers.any(func(x: Race.Racer) -> bool: return x.time < 0.0) and r.clock < 500.0:
+			await get_tree().physics_frame; var pl := r.place(); if pl != last_place: passes += 1; last_place = pl
+			var near := false
+			for a in r.racers: for b in r.racers: if a != b and (b.car.global_position - a.car.global_position).length() < 1.75: near = true
+			if near and not touching: hits += 1
+			touching = near
+			if r.clock > next: next += 30.0; spread += "  " + "/".join(r.racers.map(func(x: Race.Racer) -> String: return str(int((x.p - r.you.p) * 2))))
+		print("RACE you at pace %s finish %d: %s   changes of your place %d, close contacts %d, resets %s" % [f, r.place(), ", ".join(r.standings().map(func(x: Race.Racer) -> String: return x.name + " " + Race.text(x.time))), passes, hits, str(range(4).map(func(k: int) -> int: return r.racers[k].driver.resets - marks[k]))]); print("   metres from you every 30 s:", spread)
+		for k in 1800: await get_tree().physics_frame
+		print("   parked: ", r.racers.map(func(x: Race.Racer) -> String: return "%s %d m past, %.1f m/s" % [x.name, (x.p - r.n) * 2, x.car.speed]))
+	r.leave(); get_tree().quit()
+
+func _rlooks() -> void:                                                # pictures of the menu, the grid, the racing and the results
+	var r: Race = main.race; r.saving = false; await _wait(1.0); main.hud.show_help = 0.0
+	if "gate" in args:
+		_place(Race.LINE - 9); car.brake = 1.0; await _wait(1.5)
+	await _shot("r_start"); await _tap(KEY_G); await _wait(.4); await _shot("r_menu"); await _tap(KEY_DOWN); await _tap(KEY_ENTER); await _wait(1.6); await _shot("r_grid"); _auto(0.83)
+	while r.clock < 3.0: await get_tree().physics_frame
+	await _shot("r_go")
+	while r.clock < 14.0: await get_tree().physics_frame
+	await _shot("r_run"); main.view = 1
+	while r.clock < 40.0: await get_tree().physics_frame
+	await _shot("r_run2"); main.view = 0; main._fixed = true
+	var lead: Jimny = r.standings()[1].car; main.cam.fov = 45.0; main.cam.look_at_from_position(lead.to_global(Vector3(-4.2, 1.6, -6.5)), lead.to_global(Vector3(0, .9, 1.5))); await get_tree().process_frame; main._fixed = false
+	await _tap(KEY_G); await _wait(.3); await _shot("r_pause"); await _tap(KEY_G); Engine.time_scale = 3.0
+	while r.state != Race.DONE and r.clock < 400.0: await get_tree().physics_frame
+	Engine.time_scale = 1.0; await _wait(5.0); await _shot("r_done"); await _wait(12.0); await _shot("r_done2"); get_tree().quit()
+
+func _rkeys() -> void:                                                 # the race modes, played with real key events
+	car.ai = false; var r: Race = main.race; var hud: Hud = main.hud; var menu: RaceMenu = main.find_children("*", "RaceMenu", true, false)[0]; r.saving = true; r.save_path = "user://test_records.json"; r.best = -1.0; r._best_log = []; r.best_place = 0
+	_place(main.START); await _wait(1.2); var home := car.global_position; var found: int = main.explore.count()
+	await _tap(KEY_G); _check("G opens the race menu and pauses", menu._kind == "pick" and get_tree().paused); await _tap(KEY_ESCAPE); _check("Esc closes it", menu._kind == "" and not get_tree().paused and not r.on())
+	await _tap(KEY_G); await _tap(KEY_S); await _tap(KEY_W); await _tap(KEY_ENTER); _check("Enter starts the clock race", r.state == Race.GRID and not r.versus and not get_tree().paused); var p0 := car.global_position; _check("moved to the start line", p0.distance_to(world.road_point(Race.LINE)) < 8.0, "%.1f m" % p0.distance_to(world.road_point(Race.LINE)))
+	_key(KEY_W, true); await _wait(2.6); _check("held still before GO", car.global_position.distance_to(p0) < 0.6 and r.state == Race.GRID, "%.2f m" % car.global_position.distance_to(p0))
+	await _wait(1.6)
+	for i in 10: await _wait(.2); _key(KEY_W, true)
+	_check("drives after GO, clock runs", r.state == Race.RUN and car.speed > 5.0 and r.clock > 1.5, "%.0f km/h, clock %s" % [car.speed * 3.6, Race.text(r.clock)]); _key(KEY_W, false); await _shot("r_clock")
+	_auto(0.8); await _wait(8.0); car.ai = false; r.you.driver.active = false; var a := r.you.p                                # now cheat: jump 400 m ahead
+	car.reset_to(r.spot(a + 200.0, 0.0), r.spot(a + 203.0, 0.0)); await _wait(.6); _check("a short cut does not count", r.you.p < a + 12.0 and r.warning != "", "%.0f to %.0f, '%s'" % [a, r.you.p, r.warning]); await _shot("r_off")
+	await _tap(KEY_R); await _wait(.3); _check("R puts you back where you left", absf(r.you.p - a) < 12.0 and r.warning == "", "%.0f" % r.you.p)
+	var b := r.you.p; car.reset_to(r.spot(b, 0.0), r.spot(b - 3.0, 0.0)); await _wait(.3); _key(KEY_W, true); await _wait(3.4); _check("wrong way is noticed", r.warning == "Wrong way", "'%s'" % r.warning); _key(KEY_W, false); await _tap(KEY_R)
+	car.reset_to(r.spot(r.n - 20.0, 0.0), r.spot(r.n - 17.0, 0.0)); r.you.p = r.n - 20.0; _key(KEY_W, true); await _wait(0.1)      # the last 40 m
+	for i in 200:
+		if r.state != Race.DONE: await _wait(.05); _key(KEY_D, r.you.side < -1.2); _key(KEY_A, r.you.side > 1.2)
+		if i % 10 == 0 and r.state != Race.DONE: _key(KEY_W, true)                     # in case the window lost the keyboard for a moment
+	_key(KEY_A, false); _key(KEY_D, false)
+	_check("crossing the line finishes", r.state == Race.DONE and r.you.time > 0.0 and menu._kind == "done", "%s, %s" % [Race.text(r.you.time), r.medal(r.you.time)]); _key(KEY_W, false); await _tap(KEY_ENTER); _check("a held key does not skip the result", r.state == Race.DONE)
+	await _wait(1.6); await _shot("r_clockdone"); var t1 := r.best; r.best = -1.0; r._best_log = []; var f: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(r.save_path)); _check("best lap is saved", absf(f.best - t1) < .01 and r.new_best and f.log.size() > 3, str(snappedf(f.best, .01)))
+	await _tap(KEY_DOWN); await _tap(KEY_ENTER); _check("straight on to 3 drivers", r.state == Race.GRID and r.versus and r.racers.size() == 4 and r._rivals.all(func(x: Race.Racer) -> bool: return x.car.visible)); await _wait(6.5); _check("the others set off", r._rivals.all(func(x: Race.Racer) -> bool: return x.car.speed > 4.0), str(r._rivals.map(func(x: Race.Racer) -> int: return int(x.car.speed * 3.6))) + " km/h, you are " + Race.ordinal(r.place()))
+	await _tap(KEY_G); var held := r.clock; await _wait(1.0); _check("G pauses the race", get_tree().paused and r.clock == held); await _tap(KEY_DOWN); await _tap(KEY_DOWN); await _tap(KEY_ENTER); await _wait(1.0)
+	_check("leaving goes back to exploring", not r.on() and car.global_position.distance_to(home) < 1.5 and r._rivals.all(func(x: Race.Racer) -> bool: return not x.car.visible) and not main.explore.quiet and not car.hold, "%.1f m from where you were" % car.global_position.distance_to(home))
+	_key(KEY_W, true); await _wait(2.0); _check("and you can drive", car.speed > 4.0); _key(KEY_W, false); _check("races did not touch places found", main.explore.count() == found); await _tap(KEY_M); await _wait(.3); await _shot("r_map"); DirAccess.remove_absolute(ProjectSettings.globalize_path(r.save_path)); get_tree().quit()
+
+func _rfps() -> void:                                                  # frame rate while racing: rfps <seconds> [solo]
+	var r: Race = main.race; r.saving = false; await _wait(1.0); var t0 := Time.get_ticks_msec(); r.start(not "solo" in args); print("RFPS starting the race took %d ms" % (Time.get_ticks_msec() - t0)); _auto(0.83); var f: Array[float] = []; var ph := 0.0; var k := 0
+	while r.clock < 2.0: await get_tree().process_frame
+	while r.clock < limit: await get_tree().process_frame; f.append(get_process_delta_time()); ph += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0; k += 1
+	f.sort(); print("RFPS %s median %.0f, slowest 1%% %.0f fps, physics %.2f ms, window %s, sharpness level %d" % ["solo" if "solo" in args else "4 cars", 1.0 / f[f.size() / 2], 1.0 / f[int(f.size() * .99)], ph / k, get_window().size, main._level]); get_tree().quit()

@@ -46,7 +46,11 @@ var speed := 0.0                     # forward, m/s
 var lights := false
 var dust_material: StandardMaterial3D
 var wading := 0.0                    # metres of water over the tyre contact
-var ai := false                      # driven by the test autopilot
+var ai := false                      # pedals and wheel are worked by a Driver or a test
+var hold := false                    # kept still on the start line
+var rival := false                   # an opponent: cheaper to simulate and draw
+var paint := Color(0, 0, 0, 0)       # repaint colour, or none for the original yellow
+var _feel: Array[float] = [-0.25, -0.13, 0.0, 0.13, 0.25]      # feelers along each tyre
 var _axles: Array[Node3D] = []
 var _wheel_visual: Node3D
 var _red: StandardMaterial3D
@@ -57,7 +61,8 @@ var _dust: Array[GPUParticles3D] = []
 func _ready() -> void:
 	mass = 1210.0; center_of_mass_mode = CENTER_OF_MASS_MODE_CUSTOM; center_of_mass = Vector3(0, 0.60, -0.05); inertia = Vector3(1950, 2150, 620)
 	can_sleep = false; continuous_cd = true; linear_damp_mode = DAMP_MODE_REPLACE; angular_damp_mode = DAMP_MODE_REPLACE; angular_damp = 0.12; linear_damp = 0.0      # my own drag below, not the engine default
-	_ray.exclude = [get_rid()]
+	collision_layer = 2; collision_mask = 3; _ray.collision_mask = 1                                  # cars bump into each other, tyres only feel the ground
+	if rival: _feel = [0.0]
 	var pm := PhysicsMaterial.new(); pm.friction = 0.35; pm.bounce = 0.05; physics_material_override = pm
 	var hull := func(pts: Array) -> void:
 		var c := ConvexPolygonShape3D.new(); var v := PackedVector3Array()
@@ -79,7 +84,7 @@ func _ready() -> void:
 func _visuals() -> void:
 	_wheel_visual = (load("res://assets/car/jimny.glb") as PackedScene).instantiate()
 	var tex := func(n: String) -> Texture2D: return World.tex("car/%s.png" % n)
-	var paint := ShaderMaterial.new(); paint.shader = load("res://shaders/paint.gdshader"); paint.set_shader_parameter("color_tex", tex.call("body_color")); paint.set_shader_parameter("orm_tex", tex.call("body_orm"))
+	var coat := ShaderMaterial.new(); coat.shader = load("res://shaders/paint.gdshader"); coat.set_shader_parameter("color_tex", tex.call("body_color")); coat.set_shader_parameter("orm_tex", tex.call("body_orm")); coat.set_shader_parameter("repaint", paint)
 	var baked := func(n: String) -> StandardMaterial3D:
 		var m := StandardMaterial3D.new(); m.albedo_texture = tex.call(n + "_color"); var o: Texture2D = tex.call(n + "_orm")
 		m.ao_enabled = true; m.ao_texture = o; m.ao_light_affect = 0.25; m.roughness_texture = o; m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN; m.metallic = 1.0; m.metallic_texture = o; m.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE; return m
@@ -89,7 +94,7 @@ func _visuals() -> void:
 		return m
 	var glass := func(c: Color) -> StandardMaterial3D: var m: StandardMaterial3D = flat_.call(c, 0.03); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.metallic_specular = 0.9; m.cull_mode = BaseMaterial3D.CULL_DISABLED; return m
 	_red = flat_.call(Color(0.42, 0.008, 0.01), 0.1, 0.25); _head = flat_.call(Color(1, 0.9, 0.74), 0.2, 1.2)
-	var mats := {"G_Paint": paint, "G_Trim": baked.call("body"), "G_Wheel": baked.call("wheel"), "G_Glass": glass.call(Color(0.05, 0.065, 0.06, 0.34)), "G_DarkGlass": glass.call(Color(0.02, 0.025, 0.025, 0.62)), "G_Lens": glass.call(Color(0.8, 0.85, 0.88, 0.12)),
+	var mats := {"G_Paint": coat, "G_Trim": baked.call("body"), "G_Wheel": baked.call("wheel"), "G_Glass": glass.call(Color(0.05, 0.065, 0.06, 0.34)), "G_DarkGlass": glass.call(Color(0.02, 0.025, 0.025, 0.62)), "G_Lens": glass.call(Color(0.8, 0.85, 0.88, 0.12)),
 		"G_Seal": flat_.call(Color(0.012, 0.012, 0.012), 0.6), "G_Cabin": flat_.call(Color(0.03, 0.03, 0.032), 0.7), "G_Amber": flat_.call(Color(0.86, 0.36, 0.01), 0.15, 0.12), "G_Red": _red, "G_Reverse": flat_.call(Color(0.6, 0.6, 0.58), 0.1), "G_Head": _head}
 	for m: MeshInstance3D in _wheel_visual.find_children("*", "MeshInstance3D", true, false):
 		for i in m.mesh.get_surface_count():
@@ -109,7 +114,7 @@ func _visuals() -> void:
 		for x in 64: var d := Vector2(x - 31.5, y - 31.5).length() / 31.5; img.set_pixel(x, y, Color(1, 1, 1, pow(clampf(1.0 - d, 0, 1), 1.6)))
 	var dm := StandardMaterial3D.new(); dm.albedo_texture = ImageTexture.create_from_image(img); dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; dm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES; dm.vertex_color_use_as_albedo = true; dm.roughness = 1.0; dm.proximity_fade_enabled = true; dm.proximity_fade_distance = 0.5; dust_material = dm
 	for i in 4:
-		var p := GPUParticles3D.new(); p.amount = 70; p.lifetime = 2.2; p.local_coords = false; p.emitting = true; p.amount_ratio = 0.0; p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; p.visibility_aabb = AABB(Vector3(-20, -5, -20), Vector3(40, 15, 40))
+		var p := GPUParticles3D.new(); p.amount = 24 if rival else 70; p.lifetime = 2.2; p.local_coords = false; p.emitting = true; p.amount_ratio = 0.0; p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; p.visibility_aabb = AABB(Vector3(-20, -5, -20), Vector3(40, 15, 40))
 		var q := QuadMesh.new(); q.size = Vector2(1, 1); q.material = dm; p.draw_pass_1 = q; var pr := ParticleProcessMaterial.new(); pr.direction = Vector3(0, 0.6, 1); pr.spread = 28; pr.initial_velocity_min = 0.6; pr.initial_velocity_max = 2.4; pr.gravity = Vector3(0.5, 0.12, 0); pr.damping_min = 0.8; pr.damping_max = 1.6; pr.scale_min = 0.5; pr.scale_max = 1.3
 		var sc := CurveTexture.new(); var cv := Curve.new(); cv.max_value = 3.0; cv.add_point(Vector2(0, 0.35)); cv.add_point(Vector2(1, 3.0)); sc.curve = cv; pr.scale_curve = sc
 		var gr := Gradient.new(); gr.offsets = [0.0, 0.12, 1.0]; gr.colors = [Color(.62, .49, .34, 0), Color(.62, .49, .34, .20), Color(.66, .54, .40, 0)]; var gt := GradientTexture1D.new(); gt.gradient = gr; pr.color_ramp = gt
@@ -129,6 +134,8 @@ func reset_to(p: Vector3, ahead: Vector3) -> void:
 func set_lights(on: bool) -> void:
 	lights = on; _head.emission_energy_multiplier = 9.0 if on else 1.2
 	for l in _lamps: l.visible = on
+
+func lock() -> float: return minf(deg_to_rad(32.0), atan(2.59 * 8.0 / maxf(speed * speed, 0.1)) + deg_to_rad(3.5))      # how far the front wheels turn at this speed
 
 func _read_input(dt: float) -> void:
 	var fwd := Input.get_action_strength("gas"); var back := Input.get_action_strength("brake"); var want := Input.get_axis("right", "left"); handbrake = Input.is_action_pressed("handbrake")
@@ -153,10 +160,11 @@ func _physics_process(dt: float) -> void:
 	if world == null: return
 	var b := global_transform.basis; var up := b.y; var fwd := -b.z; var space := get_world_3d().direct_space_state
 	speed = linear_velocity.dot(fwd)
-	if not ai: _read_input(dt)
+	if hold: throttle = 0.0; brake = 1.0; handbrake = true
+	elif not ai: _read_input(dt)
 	_auto_shift(dt)
-	var com := to_global(center_of_mass); var v2 := speed * speed
-	var lock := minf(deg_to_rad(32.0), atan(2.59 * 8.0 / maxf(v2, 0.1)) + deg_to_rad(3.5)); var st := steer * lock
+	var com := to_global(center_of_mass)
+	var st := steer * lock()
 	# ---- engine and gearbox
 	var ratio: float = GEARS[gear] * FINAL * (LOW if low_range else 1.0); var driven := 0.0
 	for w in wheels: driven += w.spin * (0.25 if four_wd else (0.0 if w.front else 0.5))
@@ -172,7 +180,7 @@ func _physics_process(dt: float) -> void:
 	for i in 4:
 		var w := wheels[i]; var sd := (b * Basis(Vector3.UP, st * (1.0 if (w.pos.x < 0) == (st > 0) else 0.92))) if w.front else b; var wf := -sd.z
 		var top := to_global(Vector3(w.pos.x, R + BUMP, w.pos.z)); var best := -INF; var nrm := up; var solid := false
-		for o: float in [-0.25, -0.13, 0.0, 0.13, 0.25]:                 # feel for bumps along the tyre's footprint
+		for o in _feel:                                                  # feel for bumps along the tyre's footprint
 			var a := top + wf * o + up * 0.25; _ray.from = a; _ray.to = a - up * (0.25 + BUMP + DROOP + R + 0.05); var hit := space.intersect_ray(_ray)
 			if hit:
 				var hub := 0.25 - a.distance_to(hit.position) + sqrt(R * R - o * o)        # hub height relative to full bump
@@ -194,7 +202,8 @@ func _physics_process(dt: float) -> void:
 			# spin first, implicitly, so a light wheel on a stiff tyre stays stable
 			var wv := w.spin * R - vl; var sx := wv / ref; var sy := -vs / ref; var s := maxf(Vector2(sx, sy * 0.9).length(), 1e-4); var mag := grip * _curve(s); slope = mag / (s * ref)
 			w.spin = (w.spin + dt / iw * (drive + slope * R * vl)) / (1.0 + dt * slope * R * R / iw)
-			var hold := dt * tb / (iw * (1.0 + dt * slope * R * R / iw)); w.spin = move_toward(w.spin, 0.0, hold)
+			var hold := dt * tb / (iw * (1.0 + dt * slope * R * R / iw)); var low := signf(vl) * absf(vl) * 0.85 / R; w.spin = move_toward(w.spin, 0.0, hold)
+			if brake > 0.0 and absf(vl) > 2.5 and not (handbrake and not w.front) and absf(w.spin) < absf(low): w.spin = low      # anti-lock brakes: it still steers while braking hard
 			wv = w.spin * R - vl; sx = wv / ref; s = maxf(Vector2(sx, sy * 0.9).length(), 1e-4); mag = grip * _curve(s); var fx := mag * sx / s; var fy := mag * sy / s
 			if absf(vl) < 0.5 and absf(vs) < 0.5 and (tb > 100.0 or absf(drive) < 60.0):         # standing still: rubber holds, it does not creep
 				w.anchor = (w.anchor + Vector2(w.spin * R - vl, -vs) * dt).limit_length(grip / 90000.0); fx += w.anchor.x * 90000.0; fy += w.anchor.y * 90000.0

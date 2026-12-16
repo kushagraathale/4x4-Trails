@@ -8,6 +8,7 @@ var car: Jimny
 var cam: Camera3D
 var hud: Hud
 var explore: Explore
+var race: Race
 var view := 0
 var _dir := Vector3.FORWARD
 var _orbit := Vector2.ZERO
@@ -29,7 +30,7 @@ func _action(n: String, keys: Array, pad: Array = [], axis := -1, sgn := 1.0) ->
 func _ready() -> void:
 	var t := Time.get_ticks_msec()
 	_action("gas", [KEY_W, KEY_UP], [], JOY_AXIS_TRIGGER_RIGHT); _action("brake", [KEY_S, KEY_DOWN], [], JOY_AXIS_TRIGGER_LEFT); _action("left", [KEY_A, KEY_LEFT], [], JOY_AXIS_LEFT_X, -1.0); _action("right", [KEY_D, KEY_RIGHT], [], JOY_AXIS_LEFT_X, 1.0)
-	_action("handbrake", [KEY_SPACE], [JOY_BUTTON_A]); _action("camera", [KEY_C], [JOY_BUTTON_Y]); _action("transfer", [KEY_T], [JOY_BUTTON_X]); _action("lights", [KEY_L], [JOY_BUTTON_DPAD_UP]); _action("reset", [KEY_R], [JOY_BUTTON_BACK]); _action("help", [KEY_H]); _action("fullscreen", [KEY_F, KEY_F11]); _action("map", [KEY_M, KEY_TAB], [JOY_BUTTON_START])
+	_action("handbrake", [KEY_SPACE], [JOY_BUTTON_A]); _action("camera", [KEY_C], [JOY_BUTTON_Y]); _action("transfer", [KEY_T], [JOY_BUTTON_X]); _action("lights", [KEY_L], [JOY_BUTTON_DPAD_UP]); _action("reset", [KEY_R], [JOY_BUTTON_BACK]); _action("help", [KEY_H]); _action("fullscreen", [KEY_F, KEY_F11]); _action("map", [KEY_M, KEY_TAB], [JOY_BUTTON_START]); _action("race", [KEY_G], [JOY_BUTTON_B])
 	get_viewport().size_changed.connect(_resolution); _resolution(); _sky()
 	world = World.new(); world.name = "World"; add_child(world); explore = Explore.new(); explore.saving = OS.get_cmdline_user_args().is_empty()
 	if not explore.saving: explore.save_path = "user://test_progress.json"
@@ -38,8 +39,10 @@ func _ready() -> void:
 	car = Jimny.new(); car.world = world; add_child(car); car.reset_to(world.road_point(START), world.road_point(START + 4))
 	explore.world = world; explore.car = car; add_child(explore); explore.setup()
 	var snd := CarSound.new(); snd.car = car; car.add_child(snd)
+	race = Race.new(); race.world = world; race.car = car; race.explore = explore; race.sound = snd; race.saving = explore.saving; add_child(race); race.setup(); race.placed.connect(func() -> void: _dir = -car.global_transform.basis.z; _orbit = Vector2.ZERO; _camera(1.0))
 	cam = Camera3D.new(); cam.fov = 62; cam.near = 0.08; cam.far = 24000; cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF; add_child(cam); cam.make_current()
 	var layer := CanvasLayer.new(); add_child(layer); hud = Hud.new(); hud.car = car; hud.explore = explore; explore.found.connect(hud.announce); explore.found.connect(func(_p: Dictionary) -> void: snd.chime()); hud.set_anchors_preset(Control.PRESET_FULL_RECT); hud.mouse_filter = Control.MOUSE_FILTER_IGNORE; layer.add_child(hud)
+	hud.race = race; var menu := RaceMenu.new(); menu.race = race; add_child(menu); race.placed.connect(func() -> void: hud.show_help = 0.0; hud.big_map = false; hud._msg = 0.0)
 	_dir = -car.global_transform.basis.z; _camera(1.0); world.follow(cam.global_position, car.global_position, 1.0, true)
 	print("LOADED in %.1f s" % ((Time.get_ticks_msec() - t) / 1000.0))
 	var args := OS.get_cmdline_user_args()
@@ -87,6 +90,8 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT: _orbit += Vector2(-e.relative.x, e.relative.y) * 0.005; _orbit.y = clampf(_orbit.y, -0.3, 1.1); _orbit_t = 2.5
 
 func to_trail() -> void:
+	if race.state == Race.RUN: race.put_back(race.you)
+	if race.on(): return
 	var i := world.nearest_road(car.global_position); var d := world.road_point(i + 3) - world.road_point(i); var f := 1 if d.dot(-car.global_transform.basis.z) >= 0 else -1
 	car.reset_to(world.road_point(i), world.road_point(i + 3 * f)); _dir = -car.global_transform.basis.z
 
