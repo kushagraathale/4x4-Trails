@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>4x4 Trails</title>
-<meta name="description" content="Explore a mountain valley in a small 4x4. Play free in your browser.">
-<meta property="og:title" content="4x4 Trails"><meta property="og:description" content="Explore a mountain valley in a small 4x4. Play free in your browser."><meta property="og:image" content="https://kushagraathale.github.io/4x4-Trails/cover.jpg">
+<meta name="description" content="Explore a mountain valley in a small 4x4, or race round it. Play free in your browser.">
+<meta property="og:title" content="4x4 Trails"><meta property="og:description" content="Explore a mountain valley in a small 4x4, or race round it. Play free in your browser."><meta property="og:image" content="https://kushagraathale.github.io/4x4-Trails/cover.jpg">
 <link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 
@@ -41,7 +41,7 @@ dd { margin: 0; }
 	<div id="card">
 		<div>
 			<h1>4x4 Trails</h1>
-			<p>A small 4x4, a mountain valley and 12 places to find. Follow the trail or leave it.</p>
+			<p>A small 4x4 and a mountain valley. Find 12 hidden places, race the clock, or race 3 other drivers.</p>
 			<button id="go" disabled>Loading</button>
 			<div id="bar"><div id="fill"></div></div>
 			<p id="wait" role="status">About 32 MB to download.</p>
@@ -50,6 +50,7 @@ dd { margin: 0; }
 			<dt>W S or ↑ ↓</dt><dd>drive, brake, reverse</dd>
 			<dt>A D or ← →</dt><dd>steer</dd>
 			<dt>Space</dt><dd>handbrake</dd>
+			<dt>G</dt><dd>race the clock or 3 drivers</dd>
 			<dt>M</dt><dd>map</dd>
 			<dt>C</dt><dd>change camera, drag to look around</dd>
 			<dt>T</dt><dd>2H, 4H or 4L for steep climbs</dd>
@@ -62,7 +63,7 @@ dd { margin: 0; }
 <script src="index.js"></script>
 <script>
 (function () {
-	const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":23169436,"index.wasm":32012415},"focusCanvas":false,"gdextensionLibs":[],"godotPoolSize":4};
+	const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":23195256,"index.wasm":32012415},"focusCanvas":false,"gdextensionLibs":[],"godotPoolSize":4};
 	const threads = false;
 	const go = document.getElementById('go'), fill = document.getElementById('fill'), bar = document.getElementById('bar'), note = document.getElementById('note'), wait = document.getElementById('wait'), cover = document.getElementById('cover'), canvas = document.getElementById('canvas');
 	const stop = (text) => { note.textContent = text; go.textContent = 'Cannot start'; go.disabled = true; bar.className = 'done'; };
