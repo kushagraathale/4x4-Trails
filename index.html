@@ -71,14 +71,16 @@ dd { margin: 0; }
 	const missing = Engine.getMissingFeatures({ threads });
 	if (missing.length) { stop('This browser is missing something the game needs: ' + missing.join(', ') + '. Try an up-to-date Chrome, Edge, Firefox or Safari.'); return; }
 	const engine = new Engine(config);
+	let ready = false; // a late progress report must not overwrite the start button
 	engine.startGame({
 		onProgress(now, total) {
-			if (!(total > 0)) return;
+			if (ready || !(total > 0)) return;
 			const part = Math.min(1, now / total); fill.style.width = (part * 100).toFixed(1) + '%';
 			go.textContent = part < 1 ? 'Loading ' + Math.floor(part * 100) + '%' : 'Building the valley';
 			if (part >= 1) wait.textContent = 'The first visit can take up to half a minute here. After that it is quick.';
 		},
 	}).then(() => {
+		ready = true;
 		bar.className = 'done'; wait.textContent = ''; go.disabled = false; go.textContent = 'Start driving'; go.focus();
 		go.addEventListener('click', () => { cover.className = 'gone'; canvas.focus(); window.gameStarted = true; });
 	}, (err) => stop('The game could not start: ' + (err && err.message ? err.message : err)));
