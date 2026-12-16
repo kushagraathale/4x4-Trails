@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4x4 Trails</title>
+<meta name="description" content="Explore a mountain valley in a small 4x4. Play free in your browser.">
+<meta property="og:title" content="4x4 Trails"><meta property="og:description" content="Explore a mountain valley in a small 4x4. Play free in your browser."><meta property="og:image" content="https://kushagraathale.github.io/4x4-Trails/cover.jpg">
+$GODOT_HEAD_INCLUDE
+<style>
+:root { --ink: #f4efe4; --dim: #c9c0ae; --gold: #f2c230; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #14120e; overflow: hidden; color: var(--ink); font: 16px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; }
+#canvas { display: block; outline: none; position: absolute; inset: 0; }
+#cover { position: fixed; inset: 0; overflow: auto; display: flex; background: #14120e url(cover.jpg) center / cover no-repeat; transition: opacity .5s; }
+#cover.gone { opacity: 0; pointer-events: none; }
+#card { margin: auto 0 0; width: 100%; padding: 96px clamp(20px, 5vw, 72px) clamp(20px, 5vh, 48px); background: linear-gradient(transparent, rgba(12, 10, 7, .88) 45%); display: grid; grid-template-columns: minmax(260px, 1fr) minmax(280px, 1.2fr); gap: 20px 56px; align-items: end; }
+h1 { margin: 0 0 4px; font-size: clamp(36px, 6vw, 68px); line-height: 1; letter-spacing: -.02em; }
+p { margin: 0 0 18px; color: var(--dim); max-width: 46ch; }
+button { font: inherit; font-size: 18px; font-weight: 600; line-height: 1; color: #1a1508; background: var(--gold); border: 0; border-radius: 8px; padding: 16px 30px; cursor: pointer; }
+button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+button:disabled { background: rgba(255, 255, 255, .16); color: var(--ink); cursor: default; }
+#bar { height: 4px; width: min(320px, 100%); margin-top: 14px; background: rgba(255, 255, 255, .18); border-radius: 2px; overflow: hidden; }
+#fill { height: 100%; width: 0; background: var(--gold); transition: width .2s; }
+#bar.done { visibility: hidden; }
+#wait { margin: 10px 0 0; font-size: 14px; min-height: 1.5em; }
+dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 18px; font-size: 15px; color: var(--dim); }
+dt { color: var(--ink); font-weight: 600; }
+dd { margin: 0; }
+#note { grid-column: 1 / -1; margin: 0; font-size: 15px; color: var(--ink); max-width: 70ch; }
+#note:empty { display: none; }
+@media (max-width: 720px) { #card { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0">Your browser cannot show this game.</canvas>
+<main id="cover">
+	<div id="card">
+		<div>
+			<h1>4x4 Trails</h1>
+			<p>A small 4x4, a mountain valley and 12 places to find. Follow the trail or leave it.</p>
+			<button id="go" disabled>Loading</button>
+			<div id="bar"><div id="fill"></div></div>
+			<p id="wait" role="status">About 32 MB to download.</p>
+		</div>
+		<dl>
+			<dt>W S or ↑ ↓</dt><dd>drive, brake, reverse</dd>
+			<dt>A D or ← →</dt><dd>steer</dd>
+			<dt>Space</dt><dd>handbrake</dd>
+			<dt>M</dt><dd>map</dd>
+			<dt>C</dt><dd>change camera, drag to look around</dd>
+			<dt>T</dt><dd>2H, 4H or 4L for steep climbs</dd>
+			<dt>R</dt><dd>back to the trail</dd>
+			<dt>F</dt><dd>full screen</dd>
+		</dl>
+		<p id="note" role="status"></p>
+	</div>
+</main>
+<script src="$GODOT_URL"></script>
+<script>
+(function () {
+	const config = $GODOT_CONFIG;
+	const threads = $GODOT_THREADS_ENABLED;
+	const go = document.getElementById('go'), fill = document.getElementById('fill'), bar = document.getElementById('bar'), note = document.getElementById('note'), wait = document.getElementById('wait'), cover = document.getElementById('cover'), canvas = document.getElementById('canvas');
+	const stop = (text) => { note.textContent = text; go.textContent = 'Cannot start'; go.disabled = true; bar.className = 'done'; };
+	if (matchMedia('(hover: none) and (pointer: coarse)').matches) note.textContent = 'You need a keyboard or a gamepad to drive, so this plays best on a computer.';
+	const missing = Engine.getMissingFeatures({ threads });
+	if (missing.length) { stop('This browser is missing something the game needs: ' + missing.join(', ') + '. Try an up-to-date Chrome, Edge, Firefox or Safari.'); return; }
+	const engine = new Engine(config);
+	engine.startGame({
+		onProgress(now, total) {
+			if (!(total > 0)) return;
+			const part = Math.min(1, now / total); fill.style.width = (part * 100).toFixed(1) + '%';
+			go.textContent = part < 1 ? 'Loading ' + Math.floor(part * 100) + '%' : 'Building the valley';
+			if (part >= 1) wait.textContent = 'The first visit can take up to half a minute here. After that it is quick.';
+		},
+	}).then(() => {
+		bar.className = 'done'; wait.textContent = ''; go.disabled = false; go.textContent = 'Start driving'; go.focus();
+		go.addEventListener('click', () => { cover.className = 'gone'; canvas.focus(); window.gameStarted = true; });
+	}, (err) => stop('The game could not start: ' + (err && err.message ? err.message : err)));
+}());
+</script>
+</body>
+</html>
